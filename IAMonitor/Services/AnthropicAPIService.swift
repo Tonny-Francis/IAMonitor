@@ -49,7 +49,12 @@ class AnthropicAPIService: ObservableObject {
     private let pollingInterval: TimeInterval = 120
 
     var oauthToken: String {
-        get { KeychainHelper.load(key: "IAMonitor.oauthToken") ?? "" }
+        get {
+            if let manual = KeychainHelper.load(key: "IAMonitor.oauthToken"), !manual.isEmpty {
+                return manual
+            }
+            return Self.readClaudeCodeToken() ?? ""
+        }
         set {
             KeychainHelper.save(key: "IAMonitor.oauthToken", value: newValue)
             if !newValue.isEmpty {
@@ -62,6 +67,31 @@ class AnthropicAPIService: ObservableObject {
 
     var hasToken: Bool {
         !oauthToken.isEmpty
+    }
+
+    var tokenSource: String {
+        if let manual = KeychainHelper.load(key: "IAMonitor.oauthToken"), !manual.isEmpty {
+            return "manual"
+        }
+        if Self.readClaudeCodeToken() != nil {
+            return "claude-code"
+        }
+        return "none"
+    }
+
+    private static func readClaudeCodeToken() -> String? {
+        guard let json = KeychainHelper.loadFromService(
+            service: "Claude Code-credentials"
+        ) else { return nil }
+
+        guard let data = json.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let oauth = dict["claudeAiOauth"] as? [String: Any],
+              let token = oauth["accessToken"] as? String,
+              !token.isEmpty else {
+            return nil
+        }
+        return token
     }
 
     func startPolling() {
@@ -228,5 +258,18 @@ enum KeychainHelper {
             kSecAttrAccount as String: key,
         ]
         SecItemDelete(query as CFDictionary)
+    }
+
+    static func loadFromService(service: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }

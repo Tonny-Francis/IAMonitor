@@ -37,41 +37,52 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                HStack {
-                    if showToken {
-                        TextField("cole seu OAuth token aqui...", text: $tokenInput)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(.caption, design: .monospaced))
-                    } else {
-                        SecureField("cole seu OAuth token aqui...", text: $tokenInput)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(.caption, design: .monospaced))
+                if apiService.tokenSource == "claude-code" {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        Text("Token detectado automaticamente do Claude Code")
+                            .font(.caption)
                     }
-                    Button(action: { showToken.toggle() }) {
-                        Image(systemName: showToken ? "eye.slash" : "eye")
+                } else {
+                    HStack {
+                        if showToken {
+                            TextField("cole seu OAuth token aqui...", text: $tokenInput)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(.caption, design: .monospaced))
+                        } else {
+                            SecureField("cole seu OAuth token aqui...", text: $tokenInput)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(.caption, design: .monospaced))
+                        }
+                        Button(action: { showToken.toggle() }) {
+                            Image(systemName: showToken ? "eye.slash" : "eye")
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+
+                    HStack {
+                        Button("Salvar") {
+                            apiService.oauthToken = tokenInput
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(tokenInput.isEmpty)
+
+                        Spacer()
+                    }
+                }
+
+                if apiService.hasToken && apiService.tokenSource == "manual" {
+                    Button("Remover token manual", role: .destructive) {
+                        apiService.oauthToken = ""
+                        tokenInput = ""
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
 
                 HStack {
-                    Button("Salvar") {
-                        apiService.oauthToken = tokenInput
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(tokenInput.isEmpty)
-
-                    if apiService.hasToken {
-                        Button("Remover", role: .destructive) {
-                            apiService.oauthToken = ""
-                            tokenInput = ""
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-
-                    Spacer()
-
                     if apiService.isPolling {
                         HStack(spacing: 4) {
                             Circle().fill(.green).frame(width: 6, height: 6)
@@ -80,11 +91,11 @@ struct SettingsView: View {
                                 .foregroundStyle(.green)
                         }
                     }
+                    Spacer()
+                    Text("Fonte: \(apiService.tokenSource)")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
                 }
-
-                Text("Salva no Keychain do macOS")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
             }
             .padding(.vertical, 4)
         }
