@@ -7,13 +7,13 @@ struct SettingsView: View {
     @State private var resetHours = 0
     @State private var resetMinutes = 0
     @State private var showResetConfirm = false
-    @State private var apiKeyInput = ""
-    @State private var showAPIKey = false
+    @State private var tokenInput = ""
+    @State private var showToken = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                apiKeySection
+                oauthSection
                 planSection
                 budgetSection
                 resetSection
@@ -23,48 +23,48 @@ struct SettingsView: View {
             .padding(12)
         }
         .onAppear {
-            let stored = apiService.apiKey
+            let stored = apiService.oauthToken
             if !stored.isEmpty {
-                apiKeyInput = stored
+                tokenInput = stored
             }
         }
     }
 
-    private var apiKeySection: some View {
-        GroupBox("API Anthropic") {
+    private var oauthSection: some View {
+        GroupBox("OAuth Token (Pro/Max)") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Envia 1 token a cada 2min para ler os headers de rate limit")
+                Text("Envia 1 request Haiku a cada 2min para ler uso da sessão (5h) e semanal (7d)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 HStack {
-                    if showAPIKey {
-                        TextField("sk-ant-...", text: $apiKeyInput)
+                    if showToken {
+                        TextField("cole seu OAuth token aqui...", text: $tokenInput)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(.caption, design: .monospaced))
                     } else {
-                        SecureField("sk-ant-...", text: $apiKeyInput)
+                        SecureField("cole seu OAuth token aqui...", text: $tokenInput)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(.caption, design: .monospaced))
                     }
-                    Button(action: { showAPIKey.toggle() }) {
-                        Image(systemName: showAPIKey ? "eye.slash" : "eye")
+                    Button(action: { showToken.toggle() }) {
+                        Image(systemName: showToken ? "eye.slash" : "eye")
                     }
                     .buttonStyle(.plain)
                 }
 
                 HStack {
                     Button("Salvar") {
-                        apiService.apiKey = apiKeyInput
+                        apiService.oauthToken = tokenInput
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                    .disabled(apiKeyInput.isEmpty)
+                    .disabled(tokenInput.isEmpty)
 
-                    if apiService.hasAPIKey {
+                    if apiService.hasToken {
                         Button("Remover", role: .destructive) {
-                            apiService.apiKey = ""
-                            apiKeyInput = ""
+                            apiService.oauthToken = ""
+                            tokenInput = ""
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)

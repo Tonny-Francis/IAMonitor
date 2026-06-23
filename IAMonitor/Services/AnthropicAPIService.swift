@@ -1,36 +1,40 @@
 import Foundation
 
-struct RateLimitData {
-    let requestsLimit: Int
-    let requestsRemaining: Int
-    let requestsReset: Date?
-    let tokensLimit: Int
-    let tokensRemaining: Int
-    let tokensReset: Date?
+struct UsageWindow {
+    let label: String
+    let usedPercent: Double
+    let remainingPercent: Double
+    let resetAt: Date?
 
-    var tokensUsedPercentage: Double {
-        guard tokensLimit > 0 else { return 0 }
-        return Double(tokensLimit - tokensRemaining) / Double(tokensLimit) * 100
+    var resetCountdown: TimeInterval? {
+        guard let reset = resetAt else { return nil }
+        return max(0, reset.timeIntervalSince(Date()))
     }
 
-    var requestsUsedPercentage: Double {
-        guard requestsLimit > 0 else { return 0 }
-        return Double(requestsLimit - requestsRemaining) / Double(requestsLimit) * 100
-    }
-
-    var nextResetInterval: TimeInterval? {
-        guard let reset = tokensReset else { return nil }
-        return reset.timeIntervalSince(Date())
-    }
-
-    var nextResetText: String {
-        guard let interval = nextResetInterval, interval > 0 else { return "--:--" }
-        let hours = Int(interval) / 3600
-        let minutes = (Int(interval) % 3600) / 60
+    var resetText: String {
+        guard let interval = resetCountdown, interval > 0 else { return "--:--" }
+        let totalMinutes = Int(interval) / 60
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        if hours >= 24 {
+            let days = hours / 24
+            let remainingHours = hours % 24
+            return "\(days)d \(remainingHours)h"
+        }
         if hours > 0 {
-            return "\(hours)h \(minutes)m"
+            return "\(hours)h \(String(format: "%02d", minutes))m"
         }
         return "\(minutes)m"
+    }
+}
+
+struct RateLimitData {
+    let session: UsageWindow   // 5h window
+    let week: UsageWindow      // 7d window
+    let fetchedAt: Date
+
+    var tokensUsedPercentage: Double {
+        session.usedPercent
     }
 }
 
@@ -42,12 +46,12 @@ class AnthropicAPIService: ObservableObject {
     @Published var lastPollTime: Date?
 
     private var pollingTimer: Timer?
-    private let pollingInterval: TimeInterval = 120 // 2 minutes
+    private let pollingInterval: TimeInterval = 120
 
-    var apiKey: String {
-        get { KeychainHelper.load(key: "IAMonitor.anthropicAPIKey") ?? "" }
+    var oauthToken: String {
+        get { KeychainHelper.load(key: "IAMonitor.oauthToken") ?? "" }
         set {
-            KeychainHelper.save(key: "IAMonitor.anthropicAPIKey", value: newValue)
+            KeychainHelper.save(key: "IAMonitor.oauthToken", value: newValue)
             if !newValue.isEmpty {
                 startPolling()
             } else {
@@ -56,12 +60,12 @@ class AnthropicAPIService: ObservableObject {
         }
     }
 
-    var hasAPIKey: Bool {
-        !apiKey.isEmpty
+    var hasToken: Bool {
+        !oauthToken.isEmpty
     }
 
     func startPolling() {
-        guard hasAPIKey else { return }
+        guard hasToken else { return }
         isPolling = true
         lastError = nil
 
@@ -82,12 +86,12 @@ class AnthropicAPIService: ObservableObject {
     }
 
     func poll() {
-        let key = apiKey
-        guard !key.isEmpty else { return }
+        let token = oauthToken
+        guard !token.isEmpty else { return }
 
         Task {
             do {
-                let data = try await fetchRateLimits(apiKey: key)
+                let data = try await fetchUsage(token: token)
                 self.rateLimitData = data
                 self.lastPollTime = Date()
                 self.lastError = nil
@@ -97,78 +101,92 @@ class AnthropicAPIService: ObservableObject {
         }
     }
 
-    private func fetchRateLimits(apiKey: String) async throws -> RateLimitData {
+    private func fetchUsage(token: String) async throws -> RateLimitData {
         let url = URL(string: "https://api.anthropic.com/v1/messages")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
 
         let body: [String: Any] = [
-            "model": "claude-sonnet-4-20250514",
+            "model": "claude-haiku-4-5-20251001",
             "max_tokens": 1,
             "messages": [
-                ["role": "user", "content": "h"]
+                ["role": "user", "content": "ping"]
             ]
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (_, response) = try await URLSession.shared.data(for: request)
 
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw APIError.invalidResponse
+        guard let http = response as? HTTPURLResponse else {
+            throw UsageError.invalidResponse
         }
 
-        let headers = httpResponse.allHeaderFields
+        if http.statusCode == 401 {
+            throw UsageError.unauthorized
+        }
+
+        let headers = http.allHeaderFields
+
+        let sessionUtil = parseUtilization(headers, "anthropic-ratelimit-unified-5h-utilization")
+        let weekUtil = parseUtilization(headers, "anthropic-ratelimit-unified-7d-utilization")
+
+        guard let sessionPct = sessionUtil, let weekPct = weekUtil else {
+            throw UsageError.missingHeaders
+        }
+
+        let sessionReset = parseEpoch(headers, "anthropic-ratelimit-unified-5h-reset")
+        let weekReset = parseEpoch(headers, "anthropic-ratelimit-unified-7d-reset")
 
         return RateLimitData(
-            requestsLimit: intHeader(headers, "anthropic-ratelimit-requests-limit"),
-            requestsRemaining: intHeader(headers, "anthropic-ratelimit-requests-remaining"),
-            requestsReset: dateHeader(headers, "anthropic-ratelimit-requests-reset"),
-            tokensLimit: intHeader(headers, "anthropic-ratelimit-tokens-limit"),
-            tokensRemaining: intHeader(headers, "anthropic-ratelimit-tokens-remaining"),
-            tokensReset: dateHeader(headers, "anthropic-ratelimit-tokens-reset")
+            session: UsageWindow(
+                label: "Sessão (5h)",
+                usedPercent: sessionPct,
+                remainingPercent: 100 - sessionPct,
+                resetAt: sessionReset
+            ),
+            week: UsageWindow(
+                label: "Semanal (7d)",
+                usedPercent: weekPct,
+                remainingPercent: 100 - weekPct,
+                resetAt: weekReset
+            ),
+            fetchedAt: Date()
         )
     }
 
-    private func intHeader(_ headers: [AnyHashable: Any], _ key: String) -> Int {
-        if let value = headers[key] as? String, let num = Int(value) {
-            return num
-        }
-        for (k, v) in headers {
-            if let keyStr = k as? String, keyStr.lowercased() == key.lowercased(),
-               let valStr = v as? String, let num = Int(valStr) {
-                return num
-            }
-        }
-        return 0
+    private func parseUtilization(_ headers: [AnyHashable: Any], _ key: String) -> Double? {
+        guard let raw = headerValue(headers, key), let value = Double(raw) else { return nil }
+        let percent = value <= 1 ? value * 100 : value
+        return max(0, min(100, percent.rounded()))
     }
 
-    private func dateHeader(_ headers: [AnyHashable: Any], _ key: String) -> Date? {
-        var value: String?
+    private func parseEpoch(_ headers: [AnyHashable: Any], _ key: String) -> Date? {
+        guard let raw = headerValue(headers, key), let epoch = Double(raw) else { return nil }
+        return Date(timeIntervalSince1970: epoch)
+    }
+
+    private func headerValue(_ headers: [AnyHashable: Any], _ key: String) -> String? {
         for (k, v) in headers {
             if let keyStr = k as? String, keyStr.lowercased() == key.lowercased() {
-                value = v as? String
-                break
+                return v as? String
             }
         }
-        guard let str = value else { return nil }
-
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: str) { return date }
-
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: str)
+        return nil
     }
 
-    enum APIError: LocalizedError {
+    enum UsageError: LocalizedError {
         case invalidResponse
+        case unauthorized
+        case missingHeaders
 
         var errorDescription: String? {
             switch self {
             case .invalidResponse: return "Resposta inválida da API"
+            case .unauthorized: return "Token inválido ou expirado"
+            case .missingHeaders: return "Headers de uso não encontrados na resposta"
             }
         }
     }

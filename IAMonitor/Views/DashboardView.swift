@@ -23,47 +23,15 @@ struct DashboardView: View {
 
     private func apiDashboard(_ rl: RateLimitData) -> some View {
         VStack(spacing: 16) {
-            usageGauge(percentage: rl.tokensUsedPercentage, label: "tokens")
-
-            LazyVGrid(columns: [
-                GridItem(.flexible()),
-                GridItem(.flexible())
-            ], spacing: 12) {
-                StatCard(
-                    title: "Tokens restantes",
-                    value: formatNumber(rl.tokensRemaining),
-                    icon: "textformat.abc"
-                )
-                StatCard(
-                    title: "Tokens limite",
-                    value: formatNumber(rl.tokensLimit),
-                    icon: "gauge.with.dots.needle.bottom.50percent"
-                )
-                StatCard(
-                    title: "Requests restantes",
-                    value: "\(rl.requestsRemaining)",
-                    icon: "arrow.up.arrow.down"
-                )
-                StatCard(
-                    title: "Requests limite",
-                    value: "\(rl.requestsLimit)",
-                    icon: "number"
-                )
+            HStack(spacing: 20) {
+                usageGauge(percentage: rl.session.usedPercent, label: "Sessão 5h")
+                usageGauge(percentage: rl.week.usedPercent, label: "Semanal 7d")
             }
 
-            HStack {
-                Image(systemName: "arrow.clockwise")
-                    .foregroundStyle(.secondary)
-                Text("Reset tokens")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(rl.nextResetText)
-                    .font(.system(.callout, design: .monospaced, weight: .medium))
+            VStack(spacing: 8) {
+                windowRow(window: rl.session)
+                windowRow(window: rl.week)
             }
-            .padding(10)
-            .background(.quaternary.opacity(0.5))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
 
             if let lastPoll = apiService.lastPollTime {
                 HStack {
@@ -74,7 +42,7 @@ struct DashboardView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("polling a cada 2min")
+                    Text("polling 2min")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -92,6 +60,35 @@ struct DashboardView: View {
         }
     }
 
+    private func windowRow(window: UsageWindow) -> some View {
+        HStack {
+            Text(window.label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 80, alignment: .leading)
+
+            ProgressView(value: window.usedPercent, total: 100)
+                .tint(gaugeColor(window.usedPercent))
+
+            Text("\(Int(window.usedPercent))%")
+                .font(.system(.caption, design: .monospaced, weight: .medium))
+                .frame(width: 36, alignment: .trailing)
+
+            Divider().frame(height: 12)
+
+            Image(systemName: "arrow.clockwise")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(window.resetText)
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 50, alignment: .trailing)
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
     // MARK: - Local Data (fallback)
 
     private var localDashboard: some View {
@@ -99,11 +96,11 @@ struct DashboardView: View {
             usageGauge(percentage: budgetManager.usagePercentage, label: "estimado")
             statsGrid
 
-            if !apiService.hasAPIKey {
+            if !apiService.hasToken {
                 HStack(spacing: 6) {
                     Image(systemName: "key")
                         .foregroundStyle(.orange)
-                    Text("Adicione sua API key na aba Config para dados reais")
+                    Text("Adicione seu OAuth token na aba Config para dados reais")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -120,23 +117,23 @@ struct DashboardView: View {
         VStack(spacing: 8) {
             ZStack {
                 Circle()
-                    .stroke(Color.gray.opacity(0.2), lineWidth: 10)
+                    .stroke(Color.gray.opacity(0.2), lineWidth: 8)
 
                 Circle()
                     .trim(from: 0, to: min(percentage, 100) / 100)
-                    .stroke(gaugeColor(percentage), style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                    .stroke(gaugeColor(percentage), style: StrokeStyle(lineWidth: 8, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.easeInOut(duration: 0.5), value: percentage)
 
                 VStack(spacing: 2) {
                     Text("\(Int(percentage))%")
-                        .font(.system(.title, design: .rounded, weight: .bold))
+                        .font(.system(.title3, design: .rounded, weight: .bold))
                     Text(label)
-                        .font(.caption2)
+                        .font(.system(size: 9))
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 100, height: 100)
+            .frame(width: 90, height: 90)
         }
     }
 
@@ -227,16 +224,6 @@ struct DashboardView: View {
             return "\(minutes / 60)h\(minutes % 60)m"
         }
         return "\(minutes)m"
-    }
-
-    private func formatNumber(_ n: Int) -> String {
-        if n >= 1_000_000 {
-            return String(format: "%.1fM", Double(n) / 1_000_000)
-        }
-        if n >= 1_000 {
-            return String(format: "%.1fK", Double(n) / 1_000)
-        }
-        return "\(n)"
     }
 
     private func timeString(_ date: Date) -> String {
