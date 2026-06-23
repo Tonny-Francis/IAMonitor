@@ -46,7 +46,20 @@ class AnthropicAPIService: ObservableObject {
     @Published var lastPollTime: Date?
 
     private var pollingTimer: Timer?
-    private let pollingInterval: TimeInterval = 120
+    private let pollingIntervalKey = "IAMonitor.pollingInterval"
+
+    var pollingInterval: TimeInterval {
+        get {
+            let saved = UserDefaults.standard.double(forKey: pollingIntervalKey)
+            return saved > 0 ? saved : 120
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: pollingIntervalKey)
+            if isPolling {
+                startPolling()
+            }
+        }
+    }
 
     var oauthToken: String {
         get {

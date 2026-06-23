@@ -14,6 +14,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 oauthSection
+                pollingSection
                 planSection
                 budgetSection
                 resetSection
@@ -96,6 +97,29 @@ struct SettingsView: View {
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var pollingSection: some View {
+        GroupBox("Polling") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Intervalo entre requests de verificação")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Picker("Intervalo", selection: Binding(
+                    get: { Int(apiService.pollingInterval) },
+                    set: { apiService.pollingInterval = TimeInterval($0) }
+                )) {
+                    Text("30s").tag(30)
+                    Text("1 min").tag(60)
+                    Text("2 min").tag(120)
+                    Text("5 min").tag(300)
+                    Text("10 min").tag(600)
+                }
+                .pickerStyle(.segmented)
             }
             .padding(.vertical, 4)
         }
