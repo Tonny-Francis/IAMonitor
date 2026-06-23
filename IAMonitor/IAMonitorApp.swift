@@ -9,6 +9,7 @@ struct IAMonitorApp: App {
             SettingsView()
                 .environmentObject(appDelegate.budgetManager)
                 .environmentObject(appDelegate.activityMonitor)
+                .environmentObject(appDelegate.apiService)
         }
     }
 }

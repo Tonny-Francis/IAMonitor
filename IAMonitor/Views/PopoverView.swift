@@ -3,6 +3,7 @@ import SwiftUI
 struct PopoverView: View {
     @EnvironmentObject var budgetManager: BudgetManager
     @EnvironmentObject var activityMonitor: ClaudeActivityMonitor
+    @EnvironmentObject var apiService: AnthropicAPIService
     @State private var selectedTab = 0
 
     var body: some View {
@@ -53,12 +54,21 @@ struct PopoverView: View {
             Spacer()
 
             VStack(alignment: .trailing, spacing: 2) {
-                Text(budgetManager.remainingBudgetText)
-                    .font(.system(.title2, design: .monospaced, weight: .bold))
-                    .foregroundStyle(usageColor)
-                Text("restante")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if let rl = apiService.rateLimitData {
+                    Text("\(Int(rl.tokensUsedPercentage))%")
+                        .font(.system(.title2, design: .monospaced, weight: .bold))
+                        .foregroundStyle(usageColor)
+                    Text("tokens usados")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(budgetManager.remainingBudgetText)
+                        .font(.system(.title2, design: .monospaced, weight: .bold))
+                        .foregroundStyle(usageColor)
+                    Text("restante")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(12)
@@ -86,7 +96,7 @@ struct PopoverView: View {
     }
 
     private var usageColor: Color {
-        let pct = budgetManager.usagePercentage
+        let pct = apiService.rateLimitData?.tokensUsedPercentage ?? budgetManager.usagePercentage
         if pct < 50 { return .green }
         if pct < 80 { return .yellow }
         return .red

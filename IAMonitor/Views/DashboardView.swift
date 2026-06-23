@@ -3,35 +3,135 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject var budgetManager: BudgetManager
     @EnvironmentObject var activityMonitor: ClaudeActivityMonitor
+    @EnvironmentObject var apiService: AnthropicAPIService
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                usageGauge
-                statsGrid
-                resetTimer
+                if let rl = apiService.rateLimitData {
+                    apiDashboard(rl)
+                } else {
+                    localDashboard
+                }
                 recentActivity
             }
             .padding(12)
         }
     }
 
-    private var usageGauge: some View {
+    // MARK: - API Data (real)
+
+    private func apiDashboard(_ rl: RateLimitData) -> some View {
+        VStack(spacing: 16) {
+            usageGauge(percentage: rl.tokensUsedPercentage, label: "tokens")
+
+            LazyVGrid(columns: [
+                GridItem(.flexible()),
+                GridItem(.flexible())
+            ], spacing: 12) {
+                StatCard(
+                    title: "Tokens restantes",
+                    value: formatNumber(rl.tokensRemaining),
+                    icon: "textformat.abc"
+                )
+                StatCard(
+                    title: "Tokens limite",
+                    value: formatNumber(rl.tokensLimit),
+                    icon: "gauge.with.dots.needle.bottom.50percent"
+                )
+                StatCard(
+                    title: "Requests restantes",
+                    value: "\(rl.requestsRemaining)",
+                    icon: "arrow.up.arrow.down"
+                )
+                StatCard(
+                    title: "Requests limite",
+                    value: "\(rl.requestsLimit)",
+                    icon: "number"
+                )
+            }
+
+            HStack {
+                Image(systemName: "arrow.clockwise")
+                    .foregroundStyle(.secondary)
+                Text("Reset tokens")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(rl.nextResetText)
+                    .font(.system(.callout, design: .monospaced, weight: .medium))
+            }
+            .padding(10)
+            .background(.quaternary.opacity(0.5))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            if let lastPoll = apiService.lastPollTime {
+                HStack {
+                    Circle()
+                        .fill(.green)
+                        .frame(width: 6, height: 6)
+                    Text("Atualizado \(timeString(lastPoll))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("polling a cada 2min")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            if let error = apiService.lastError {
+                HStack {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+    }
+
+    // MARK: - Local Data (fallback)
+
+    private var localDashboard: some View {
+        VStack(spacing: 16) {
+            usageGauge(percentage: budgetManager.usagePercentage, label: "estimado")
+            statsGrid
+
+            if !apiService.hasAPIKey {
+                HStack(spacing: 6) {
+                    Image(systemName: "key")
+                        .foregroundStyle(.orange)
+                    Text("Adicione sua API key na aba Config para dados reais")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(10)
+                .background(.orange.opacity(0.1))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            resetTimer
+        }
+    }
+
+    private func usageGauge(percentage: Double, label: String) -> some View {
         VStack(spacing: 8) {
             ZStack {
                 Circle()
                     .stroke(Color.gray.opacity(0.2), lineWidth: 10)
 
                 Circle()
-                    .trim(from: 0, to: budgetManager.usagePercentage / 100)
-                    .stroke(gaugeColor, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                    .trim(from: 0, to: min(percentage, 100) / 100)
+                    .stroke(gaugeColor(percentage), style: StrokeStyle(lineWidth: 10, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.easeInOut(duration: 0.5), value: budgetManager.usagePercentage)
+                    .animation(.easeInOut(duration: 0.5), value: percentage)
 
                 VStack(spacing: 2) {
-                    Text("\(Int(budgetManager.usagePercentage))%")
+                    Text("\(Int(percentage))%")
                         .font(.system(.title, design: .rounded, weight: .bold))
-                    Text("usado")
+                    Text(label)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -116,8 +216,7 @@ struct DashboardView: View {
         }
     }
 
-    private var gaugeColor: Color {
-        let pct = budgetManager.usagePercentage
+    private func gaugeColor(_ pct: Double) -> Color {
         if pct < 50 { return .green }
         if pct < 80 { return .yellow }
         return .red
@@ -128,6 +227,16 @@ struct DashboardView: View {
             return "\(minutes / 60)h\(minutes % 60)m"
         }
         return "\(minutes)m"
+    }
+
+    private func formatNumber(_ n: Int) -> String {
+        if n >= 1_000_000 {
+            return String(format: "%.1fM", Double(n) / 1_000_000)
+        }
+        if n >= 1_000 {
+            return String(format: "%.1fK", Double(n) / 1_000)
+        }
+        return "\(n)"
     }
 
     private func timeString(_ date: Date) -> String {

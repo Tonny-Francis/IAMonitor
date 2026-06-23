@@ -3,13 +3,17 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var budgetManager: BudgetManager
     @EnvironmentObject var activityMonitor: ClaudeActivityMonitor
+    @EnvironmentObject var apiService: AnthropicAPIService
     @State private var resetHours = 0
     @State private var resetMinutes = 0
     @State private var showResetConfirm = false
+    @State private var apiKeyInput = ""
+    @State private var showAPIKey = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                apiKeySection
                 planSection
                 budgetSection
                 resetSection
@@ -17,6 +21,72 @@ struct SettingsView: View {
                 dangerZone
             }
             .padding(12)
+        }
+        .onAppear {
+            let stored = apiService.apiKey
+            if !stored.isEmpty {
+                apiKeyInput = stored
+            }
+        }
+    }
+
+    private var apiKeySection: some View {
+        GroupBox("API Anthropic") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Envia 1 token a cada 2min para ler os headers de rate limit")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    if showAPIKey {
+                        TextField("sk-ant-...", text: $apiKeyInput)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.caption, design: .monospaced))
+                    } else {
+                        SecureField("sk-ant-...", text: $apiKeyInput)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.caption, design: .monospaced))
+                    }
+                    Button(action: { showAPIKey.toggle() }) {
+                        Image(systemName: showAPIKey ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                HStack {
+                    Button("Salvar") {
+                        apiService.apiKey = apiKeyInput
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(apiKeyInput.isEmpty)
+
+                    if apiService.hasAPIKey {
+                        Button("Remover", role: .destructive) {
+                            apiService.apiKey = ""
+                            apiKeyInput = ""
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    Spacer()
+
+                    if apiService.isPolling {
+                        HStack(spacing: 4) {
+                            Circle().fill(.green).frame(width: 6, height: 6)
+                            Text("Polling ativo")
+                                .font(.caption2)
+                                .foregroundStyle(.green)
+                        }
+                    }
+                }
+
+                Text("Salva no Keychain do macOS")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 4)
         }
     }
 

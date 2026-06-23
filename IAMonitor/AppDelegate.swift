@@ -9,6 +9,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var popover: NSPopover!
     let budgetManager = BudgetManager()
     let activityMonitor = ClaudeActivityMonitor()
+    let apiService = AnthropicAPIService()
     private var cancellables = Set<AnyCancellable>()
     private var eventMonitor: Any?
 
@@ -28,10 +29,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             rootView: PopoverView()
                 .environmentObject(budgetManager)
                 .environmentObject(activityMonitor)
+                .environmentObject(apiService)
         )
 
         activityMonitor.startMonitoring()
+        apiService.startPolling()
         bindActivityToBudget()
+        bindAPIToBadge()
 
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -40,6 +44,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    private func bindAPIToBadge() {
+        apiService.$rateLimitData
+            .sink { [weak self] _ in
+                self?.updateStatusIcon()
+            }
+            .store(in: &cancellables)
     }
 
     private func bindActivityToBudget() {
@@ -55,7 +67,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func updateStatusIcon() {
         guard let button = statusItem.button else { return }
 
-        let percentage = budgetManager.usagePercentage
+        let percentage = apiService.rateLimitData?.tokensUsedPercentage ?? budgetManager.usagePercentage
 
         if let image = NSImage(systemSymbolName: "brain.head.profile", accessibilityDescription: "IAMonitor") {
             let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
