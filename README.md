@@ -38,9 +38,17 @@ IAMonitor sits in your macOS menu bar and shows your Claude Pro/Max usage percen
 
 ## Screenshots
 
-| Menu Bar | Dashboard | Tasks |
-|----------|-----------|-------|
-| `🧠 12%` | Dual gauges + stats | Budget per task |
+<p align="center">
+  <img src="screenshots/menubar.png" alt="Menu Bar" height="32">
+  <br>
+  <em>Menu bar indicator with usage percentage</em>
+</p>
+
+<p align="center">
+  <img src="screenshots/dashboard.png" alt="Dashboard" width="340">
+  <br>
+  <em>Dashboard with session (5h) and weekly (7d) gauges</em>
+</p>
 
 ## Requirements
 
